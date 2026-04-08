@@ -86,13 +86,29 @@ const markdownToHtml = (value: string) => {
   return String(marked.parse(normalized, { gfm: true, breaks: true }));
 };
 
-const isArticleMarkerLine = (line: string) => {
-  const normalized = line
-    .replace(/^[#>*\-\s]+/, "")
-    .replace(/[\s:*#`]+$/g, "")
-    .replace(/\*+/g, "")
+const normalizeSectionLine = (line: string) =>
+  line
+    .trim()
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^\*+\s*|\s*\*+$/g, "")
+    .replace(/^[-*>\s]+/, "")
+    .replace(/\s+/g, " ")
     .trim();
-  return /^📝?\s*ARTIKEL$/i.test(normalized) || /^ARTIKEL$/i.test(normalized);
+
+const isArticleMarkerLine = (line: string) => {
+  const normalized = normalizeSectionLine(line).replace(/^📝\s*/, "").trim();
+
+  // Accept variants like "ARTIKEL", "ARTIKEL:", and "ARTIKEL LENGKAP (3000 KATA)".
+  if (/^ARTIKEL(?:\s+LENGKAP(?:\s*\([^)]*\))?)?\s*:?$/i.test(normalized)) {
+    return true;
+  }
+
+  return false;
+};
+
+const isPostArticleStopLine = (line: string) => {
+  const normalized = normalizeSectionLine(line).replace(/^[📌🖼️📊]\s*/, "").trim();
+  return /^(IMAGE\s+SUGGESTIONS?|KEYWORD\s+USAGE\s+CHECKLIST)\s*:?$/i.test(normalized);
 };
 
 const isSkippableIntroLine = (line: string) => {
@@ -110,7 +126,7 @@ const extractArticleSection = (text: string) => {
 
   const endIndex = lines.findIndex((line, idx) => {
     if (idx <= startIndex) return false;
-    return /(IMAGE\s+SUGGESTIONS|KEYWORD\s+USAGE\s+CHECKLIST)/i.test(line);
+    return isPostArticleStopLine(line);
   });
 
   const sliceEnd = endIndex === -1 ? lines.length : endIndex;
@@ -180,15 +196,9 @@ const parseMarkdownToRow = (fileName: string, rawText: string): ArticleRow => {
 
   const breadcrumbHtml = extractBreadcrumbHtml(text);
 
-  const articleRaw = findSection(text, /(?:^|\n)(?:📝\s*)?ARTIKEL\s*:/i, [
-    /(?:^|\n)(?:🖼️\s*)?IMAGE\s+SUGGESTIONS\s*:/i,
-    /(?:^|\n)(?:📊\s*)?KEYWORD\s+USAGE\s+CHECKLIST\s*:/i,
-  ]);
+  const articleRaw = extractArticleSection(text);
 
-  let articleBlock = articleRaw
-    .replace(/^(?:📝\s*)?ARTIKEL\s*:/i, "")
-    .replace(/^HTML\s*$/gim, "")
-    .trim();
+  let articleBlock = articleRaw.replace(/^HTML\s*$/gim, "").trim();
 
   // Fallback: jika tidak ada label "ARTIKEL:", ambil dari H1 pertama lalu isi di bawahnya.
   if (!articleBlock) {
